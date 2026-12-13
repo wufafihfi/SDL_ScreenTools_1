@@ -12,11 +12,13 @@
 #include <SDL3/SDL.h>
 #include <SDL3_ttf/SDL_ttf.h>
 
+#include <curl/curl.h>
+
 App::App() = default;
 App::~App() = default;
 
 bool App::Mutex() {
-    hMutex = CreateMutex(NULL, TRUE,
+    hMutex = CreateMutexW(NULL, TRUE,
         L"screenTools-SDL3-912ef77d9b981a76");
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
         if (hMutex)
@@ -38,6 +40,8 @@ bool App::Mutex() {
 bool App::Init() {
     renderTarget_W = gData::renderTarget_W;
     renderTarget_H = gData::renderTarget_H;
+
+    curl_global_init(CURL_GLOBAL_DEFAULT);
 
     if (!InitPath())    return false;
 
@@ -237,7 +241,7 @@ bool App::InitImGui() {
         SDL_Log("ImGui SDL_Renderer3 backend init failed");
         return false;
     }
-    return true;
+    return true; 
 }
 
 // Ö÷Ñ­»·

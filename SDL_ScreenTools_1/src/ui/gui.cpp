@@ -9,7 +9,69 @@
 
 #include "../globalData.h"
 
+#include <curl/curl.h>
+
 #include <algorithm>
+//#include <json/json.h>
+
+static size_t CurlWriteCallback(void* contents, size_t size, size_t nmemb, void* userp) {
+    ((std::string*)userp)->append((char*)contents, size * nmemb);
+    return size * nmemb;
+}
+
+// ==================== 界面主题 ====================
+namespace {
+
+// 统一设置 ImGui 样式（仅执行一次）：深色底 + 蓝色强调 + 圆角，
+// 让整体界面更现代、协调。只使用 ImGui 核心样式接口。
+void ApplyUiTheme() {
+    ImGuiStyle& s = ImGui::GetStyle();
+
+    // 间距与圆角
+    s.WindowPadding = ImVec2(16.0f, 16.0f);
+    s.FramePadding = ImVec2(10.0f, 6.0f);
+    s.ItemSpacing = ImVec2(10.0f, 8.0f);
+    s.ItemInnerSpacing = ImVec2(6.0f, 4.0f);
+    s.IndentSpacing = 20.0f;
+    s.ScrollbarSize = 12.0f;
+    s.ScrollbarRounding = 6.0f;
+    s.GrabRounding = 6.0f;
+    s.WindowRounding = 0.0f;
+    s.ChildRounding = 0.0f;
+    s.FrameRounding = 6.0f;
+    s.PopupRounding = 6.0f;
+    s.DisabledAlpha = 0.45f;
+
+    // 配色
+    ImVec4* c = s.Colors;
+    c[ImGuiCol_WindowBg] = ImVec4(0.07f, 0.08f, 0.11f, 1.00f);
+    c[ImGuiCol_ChildBg] = ImVec4(0.10f, 0.12f, 0.16f, 1.00f);
+    c[ImGuiCol_PopupBg] = ImVec4(0.12f, 0.14f, 0.18f, 0.98f);
+    c[ImGuiCol_Border] = ImVec4(0.45f, 0.50f, 0.60f, 0.12f);
+    c[ImGuiCol_FrameBg] = ImVec4(0.16f, 0.18f, 0.23f, 1.00f);
+    c[ImGuiCol_FrameBgHovered] = ImVec4(0.20f, 0.23f, 0.29f, 1.00f);
+    c[ImGuiCol_FrameBgActive] = ImVec4(0.24f, 0.27f, 0.34f, 1.00f);
+    c[ImGuiCol_TitleBg] = ImVec4(0.08f, 0.09f, 0.12f, 1.00f);
+    c[ImGuiCol_TitleBgActive] = ImVec4(0.10f, 0.12f, 0.16f, 1.00f);
+    c[ImGuiCol_Button] = ImVec4(0.22f, 0.50f, 0.90f, 1.00f);
+    c[ImGuiCol_ButtonHovered] = ImVec4(0.30f, 0.58f, 0.96f, 1.00f);
+    c[ImGuiCol_ButtonActive] = ImVec4(0.18f, 0.42f, 0.78f, 1.00f);
+    c[ImGuiCol_Header] = ImVec4(0.22f, 0.50f, 0.90f, 0.35f);
+    c[ImGuiCol_HeaderHovered] = ImVec4(0.22f, 0.50f, 0.90f, 0.55f);
+    c[ImGuiCol_HeaderActive] = ImVec4(0.22f, 0.50f, 0.90f, 0.75f);
+    c[ImGuiCol_Separator] = ImVec4(0.45f, 0.50f, 0.60f, 0.30f);
+    c[ImGuiCol_CheckMark] = ImVec4(0.35f, 0.78f, 0.95f, 1.00f);
+    c[ImGuiCol_SliderGrab] = ImVec4(0.22f, 0.50f, 0.90f, 1.00f);
+    c[ImGuiCol_SliderGrabActive] = ImVec4(0.30f, 0.58f, 0.96f, 1.00f);
+    c[ImGuiCol_Text] = ImVec4(0.92f, 0.93f, 0.96f, 1.00f);
+    c[ImGuiCol_TextDisabled] = ImVec4(0.55f, 0.58f, 0.64f, 1.00f);
+    c[ImGuiCol_ScrollbarBg] = ImVec4(0.07f, 0.08f, 0.11f, 1.00f);
+    c[ImGuiCol_ScrollbarGrab] = ImVec4(0.30f, 0.33f, 0.40f, 1.00f);
+    c[ImGuiCol_ScrollbarGrabHovered] = ImVec4(0.38f, 0.42f, 0.50f, 1.00f);
+    c[ImGuiCol_ScrollbarGrabActive] = ImVec4(0.45f, 0.50f, 0.58f, 1.00f);
+}
+
+} // namespace
 
 bool Gui::Init(App* app) {
     app_ = app;
@@ -44,7 +106,10 @@ bool Gui::Init(App* app) {
 }
 
 void Gui::Shutdown() {
-    SDL_DestroyTexture(texture);
+    if (texture) {
+        SDL_DestroyTexture(texture);
+        texture = nullptr;
+    }
 }
 
 void Gui::imguiDraw() {
@@ -58,6 +123,13 @@ bool pageChangeAnim(int direction);
 
 void Gui::ImguiMainWindow()
 {
+    // 首帧应用一次全局主题
+    static bool themeReady = false;
+    if (!themeReady) {
+        ApplyUiTheme();
+        themeReady = true;
+    }
+
     ImGuiViewport* vp = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(vp->Pos);
     ImGui::SetNextWindowSize(vp->Size);
@@ -73,13 +145,13 @@ void Gui::ImguiMainWindow()
     ImGui::Begin(u8"主窗口", nullptr, flags);
 
     static int current_tab = 0;
-    const char* tab_names[] = { u8"功能", u8"设置", u8"关于" };
+    const char* tab_names[] = { u8"功能",u8"AI", u8"设置", u8"关于" };
 
     ImGui::BeginChild("LeftTabs", ImVec2(120, 0), true);
 
     static bool first_frame = true;
     static const ImVec4 btnColor = ImGui::GetStyleColorVec4(ImGuiCol_Button);
-    static ImVec2 highlight_pos = ImVec2(0,0);
+    static ImVec2 highlight_pos = ImVec2(0, 0);
     static ImVec2 target_pos = ImVec2(ImGui::GetCursorPosX(), 20);
     static ImVec2 size = ImVec2(120, 40);
 
@@ -96,7 +168,7 @@ void Gui::ImguiMainWindow()
     ImGui::Dummy(ImVec2(0, 2));
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 20));
     ImGui::PushStyleVar(ImGuiStyleVar_SelectableRounding, 4.0f);
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < 4; i++) {
         ImGui::PushID(i);
         ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0, 0, 0, 0));
         ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(1, 1, 1, 0.1f));
@@ -123,12 +195,31 @@ void Gui::ImguiMainWindow()
     ImGui::SameLine();
 
     ImGui::BeginChild("Content", ImVec2(0, 0), true);
-    static int last_tab = current_tab;
     switch (current_tab) {
     case 0: rightChildWindow_0(); break;
     case 1: rightChildWindow_1(); break;
     case 2: rightChildWindow_2(); break;
+    case 3: rightChildWindow_3(); break;
     }
+
+    // 切换页面时的淡入动效：用背景色遮罩从完全不透明衰减到透明
+    static int prev_tab = current_tab;
+    static float fade_alpha = 0.0f;
+    if (prev_tab != current_tab) {
+        prev_tab = current_tab;
+        fade_alpha = 1.0f;
+    }
+    if (fade_alpha > 0.0f) {
+        fade_alpha = max(0.0f, fade_alpha - ImGui::GetIO().DeltaTime * 5.0f);
+        ImVec2 o_min = ImGui::GetWindowPos();
+        ImVec2 o_max = ImVec2(o_min.x + ImGui::GetWindowSize().x,
+                              o_min.y + ImGui::GetWindowSize().y);
+        ImGui::GetWindowDrawList()->AddRectFilled(
+            o_min, o_max,
+            ImGui::GetColorU32(ImGuiCol_WindowBg, fade_alpha),
+            0.0f);
+    }
+
     ImGui::EndChild();
 
     ImGui::End();
@@ -150,7 +241,6 @@ void Gui::rightChildWindow_0() {
         gData::windowPos.x / rect.w,
         gData::windowPos.y / rect.h
     );
-    bool posChanged = false;
     ImGui::SeparatorText(u8"时钟设置");
 
     if (MyToggle(u8"显示时钟", &gData::toolWindowIsShow)) {
@@ -169,7 +259,6 @@ void Gui::rightChildWindow_0() {
     if (!PlaneSelector("##plane1", &pos, planeSize)) {// 有 !
         if ((pos.x != lastPos.x) || (pos.y != lastPos.y)) {
             lastPos = pos;
-            posChanged = true;
             SaveConfig(app_);
         }
     }
@@ -177,7 +266,8 @@ void Gui::rightChildWindow_0() {
         pos.x * rect.w,
         pos.y * rect.h
     );
-    ImGui::Text(u8"X:%0.1f Y:%0.1f", pos.x, pos.y);
+    ImGui::TextColored(ImVec4(0.55f, 0.78f, 1.00f, 1.00f),
+        u8"X:%0.1f  Y:%0.1f", pos.x, pos.y);
 
     //大小
     static int lastTimeTextSize = 0;
@@ -194,8 +284,8 @@ void Gui::rightChildWindow_0() {
     }
 
     //颜色
-    static float color[4] = { 
-        gData::timeColor.r / 255.0f, 
+    static float color[4] = {
+        gData::timeColor.r / 255.0f,
         gData::timeColor.g / 255.0f,
         gData::timeColor.b / 255.0f,
         gData::timeColor.a / 255.0f
@@ -246,6 +336,7 @@ void Gui::rightChildWindow_0() {
     disabled = !gData::toolWindowIsShow;
     /////////////////////
 
+    ImGui::Dummy(ImVec2(0, 6));
     ImGui::SeparatorText(u8"窗口设置");
 
     //背景
@@ -261,6 +352,11 @@ void Gui::rightChildWindow_0() {
                 isSelected)
                 ) {
                 gData::bkImgSelected = i;
+                // 先销毁旧纹理，避免切换背景图时泄漏显存
+                if (texture) {
+                    SDL_DestroyTexture(texture);
+                    texture = nullptr;
+                }
                 texture = IMG_LoadTexture(app_->mainRenderer(),
                     gData::textureFinder.Get(i).fullPath.c_str()
                 );
@@ -278,16 +374,132 @@ void Gui::rightChildWindow_0() {
     }
 }
 void Gui::rightChildWindow_1() {
-    MyToggle(u8"调试模式", &gData::debugMode);
+    ImGui::SeparatorText(u8"AI 助手");
+    ImGui::TextDisabled(u8"该功能正在开发中，敬请期待。");
+
+    /*
+    // 1. 输入框和发送按钮
+    ImGui::InputTextMultiline("##input", g_inputBuf, sizeof(g_inputBuf), ImVec2(-1, 80));
+
+    bool busy = g_async.pending;
+    if (busy) ImGui::BeginDisabled();
+
+    if (ImGui::Button(u8"发送异步请求") && !busy) {
+        std::string userInput = g_inputBuf;
+        g_async.pending = true;
+        g_async.result.clear();
+
+        // 2. 后台线程发请求
+        g_async.future = std::async(std::launch::async, [userInput]() -> std::string {
+            // 用 JSONCPP 构造请求体
+            Json::Value body;
+            body["model"] = "qwen";
+            Json::Value messages(Json::arrayValue);
+            Json::Value msg;
+            msg["role"] = "user";
+            msg["content"] = userInput;
+            messages.append(msg);
+            body["messages"] = messages;
+            body["max_tokens"] = 512;
+            body["stream"] = false;
+
+            Json::StreamWriterBuilder writer;
+            writer["indentation"] = "";
+            std::string bodyStr = Json::writeString(writer, body);
+
+            // libcurl 发 POST
+            CURL* curl = curl_easy_init();
+            if (!curl) return "curl init failed";
+
+            std::string response;
+            struct curl_slist* headers = nullptr;
+            headers = curl_slist_append(headers, "Content-Type: application/json");
+
+            curl_easy_setopt(curl, CURLOPT_URL, "http://127.0.0.1:9931/v1/chat/completions");
+            curl_easy_setopt(curl, CURLOPT_POSTFIELDS, bodyStr.c_str());
+            curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+            curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, CurlWriteCallback);
+            curl_easy_setopt(curl, CURLOPT_WRITEDATA, &response);
+            curl_easy_setopt(curl, CURLOPT_TIMEOUT, 300L);
+
+            CURLcode res = curl_easy_perform(curl);
+            if (res != CURLE_OK) {
+                response = std::string("curl error: ") + curl_easy_strerror(res);
+            }
+
+            curl_slist_free_all(headers);
+            curl_easy_cleanup(curl);
+
+            if (res != CURLE_OK) return response;
+
+            // 用 JSONCPP 解析响应
+            Json::CharReaderBuilder reader;
+            Json::Value root;
+            std::string errs;
+            std::istringstream ss(response);
+            if (!Json::parseFromStream(reader, ss, &root, &errs)) {
+                return u8"解析失败: " + errs;
+            }
+
+            try {
+                return root["choices"][0]["message"]["content"].asString();
+            }
+            catch (const std::exception& e) {
+                return std::string(u8"提取内容失败: ") + e.what();
+            }
+            });
+    }
+
+    if (busy) ImGui::EndDisabled();
+
+    // 3. 每帧非阻塞检查 future
+    if (g_async.pending && g_async.future.valid()) {
+        if (g_async.future.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+            {
+                std::lock_guard<std::mutex> lock(g_async.mtx);
+                g_async.result = g_async.future.get();
+            }
+            g_async.pending = false;
+        }
+    }
+
+    // 4. 渲染状态或结果
+    if (g_async.pending) {
+        ImGui::TextColored(ImVec4(1, 1, 0, 1), u8"等待模型响应中...");
+    }
+    else if (!g_async.result.empty()) {
+        ImGui::Separator();
+        ImGui::TextWrapped("%s", g_async.result.c_str());
+    }
+    */
+}
+void Gui::rightChildWindow_2() {
+    ImGui::SeparatorText(u8"调试与兼容性");
+    ImGui::Dummy(ImVec2(0, 4));
+
+    if (MyToggle(u8"调试模式", &gData::debugMode)) {
+        // 调试模式无需写入配置，保持即时生效
+    }
+    ImGui::TextDisabled(u8"开启后会显示调试日志窗口。");
+    ImGui::Dummy(ImVec2(0, 6));
 
     if (MyToggle(u8"启动时扫描系统字体(关闭后所选的系统字体将无法加载)", &gData::isFontMode)) {
         SaveConfig(app_);
     }
+    ImGui::TextDisabled(u8"关闭可减少启动耗时，但自定义系统字体将不可用。");
 }
-void Gui::rightChildWindow_2() {
-    ImGui::Text(u8"版本:v0.2-alpha");
+void Gui::rightChildWindow_3() {
+    ImGui::Dummy(ImVec2(0, 6));
+    ImGui::SeparatorText(u8"关于");
+    ImGui::Dummy(ImVec2(0, 6));
+
+    ImGui::Text(u8"版本:v0.3-alpha");
+    ImGui::Dummy(ImVec2(0, 4));
+    ImGui::Indent(8.0f);
     ImGui::TextLinkOpenURL(u8"github仓库", u8"https://github.com/wufafihfi/SDL_ScreenTools_1");
+    ImGui::Dummy(ImVec2(0, 4));
     ImGui::TextLinkOpenURL(u8"神秘小视频", u8"https://www.bilibili.com/video/BV1GJ411x7h7");
+    ImGui::Unindent(8.0f);
 }
 
 //切换动画
@@ -320,14 +532,14 @@ bool pageChangeAnim(int direction) {
     }
 
     float currentHeight = TweenF(owner, channel, targetHeight, 0.2f, iam_ease_out_cubic);
-    
+
     ImVec2 rect_min = ImVec2(child_min_pos.x, child_min_pos.y);
     ImVec2 rect_max = ImVec2(child_min_pos.x + contentSize.x, child_min_pos.y + currentHeight);
 
     draw_list->AddRectFilled(
         rect_min,
         rect_max,
-        ImGui::GetColorU32(ImGuiCol_Button), 
+        ImGui::GetColorU32(ImGuiCol_Button),
         4.0f
     );
 
@@ -428,12 +640,6 @@ inline bool PlaneSelector(const char* id, ImVec2* coord, ImVec2 size = ImVec2(12
     draw->AddCircleFilled(cursor_pos, 5.0f, col_accent);
     draw->AddCircle(cursor_pos, 5.0f, col_text, 0, 1.5f);
 
-    // 数值显示
-    //char buf[64];
-    //snprintf(buf, sizeof(buf), "X: %.2f  Y: %.2f", coord->x, coord->y);
-    //ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + size.y + 4));
-    //ImGui::TextDisabled("%s", buf);
-
     ImGui::PopID();
     return changed;
 }
@@ -444,6 +650,9 @@ void Gui::sdlDraw() {
 
     SDL_GetWindowPosition(window, &gData::mainWindowX, &gData::mainWindowY);
     SDL_GetWindowSize(window, &gData::mainWindowW, &gData::mainWindowH);
+
+    // 纹理加载失败时跳过绘制，避免无效渲染调用
+    if (!texture) return;
 
     SDL_FRect dst = { 0, 0, gData::renderTarget_W, gData::renderTarget_H };
     SDL_RenderTexture(renderer, texture, NULL, &dst);  // NULL 表示整张纹理
