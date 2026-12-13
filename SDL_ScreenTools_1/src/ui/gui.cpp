@@ -493,7 +493,7 @@ void Gui::rightChildWindow_3() {
     ImGui::SeparatorText(u8"关于");
     ImGui::Dummy(ImVec2(0, 6));
 
-    ImGui::Text(u8"版本:v0.3-alpha");
+    ImGui::Text(u8"版本:v0.5-alpha");
     ImGui::Dummy(ImVec2(0, 4));
     ImGui::Indent(8.0f);
     ImGui::TextLinkOpenURL(u8"github仓库", u8"https://github.com/wufafihfi/SDL_ScreenTools_1");
